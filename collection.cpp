@@ -5,6 +5,7 @@
 #include <string>
 #include <cmath>
 #include <iostream>
+#include <atomic>
 
 Collection::Collection(const string& collectionName) : name(collectionName) {
     cout << "[COLLECTION][DEBUG] Creating collection: " << collectionName << endl;
@@ -188,12 +189,14 @@ bool Collection::saveToDisk() {
     bool first = true;
     
     for (size_t i = 0; i < items.size(); i++) {
-        if (!first) {
-            file << "," << std::endl;
+        if (items[i].second != nullptr) {  // Check for null pointer
+            if (!first) {
+                file << "," << std::endl;
+            }
+            string jsonStr = items[i].second->to_json(); 
+            file << " " << jsonStr.c_str();
+            first = false;
         }
-        string jsonStr = items[i].second->to_json(); 
-        file << " " << jsonStr.c_str();
-        first = false;
     }
     file << "]" << std::endl;
     file.close();
@@ -265,25 +268,28 @@ string Collection::insert(const string& jsonData) {
     if (!existingId.empty()) {
         docId = existingId;
         // Проверяем, существует ли уже документ с таким ID
-        Document existingDoc;
-        if (documents.contains(docId)) {  // Используем contains вместо get
+        if (documents.contains(docId)) {  // Используем contains
             return "Error: Document with ID '" + docId + "' already exists";
         }
     } else {
-        static int counter = 0;
+        static std::atomic<int> counter{0};
         docId = "doc_" + to_string(static_cast<int>(std::time(nullptr))) + 
-               "_" + to_string(std::rand() % 10000) + "_" + to_string(counter++);
+               "_" + to_string(std::rand() % 10000) + "_" + to_string(counter.fetch_add(1));
         newDocData.put("_id", docId);
     }
     
-    Document newDoc(newDocData, docId);
-    documents.put(docId, new Document(newDocData, docId));
+    Document* newDoc = new Document(newDocData, docId);
+    documents.put(docId, newDoc);
     
     if (saveToDisk()) {
         return "Document inserted successfully. ID: " + docId;
     } else {
-        // Откатываем изменения в памяти
-        documents.remove(docId);
+        // Remove and delete the document to prevent memory leak
+        Document* docToRemove = nullptr;
+        if (documents.get(docId, docToRemove)) {
+            documents.remove(docId);
+            delete docToRemove;  // Free the memory
+        }
         return "Error: Failed to save document to disk.";
     }
 }

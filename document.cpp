@@ -95,7 +95,7 @@ string Document::to_json() const {
     auto items = data.items();
     bool first = true;
     
-    if (!first) json += ",";//1-id
+    // Add _id first
     json += "\"_id\":\"" + id + "\"";
     first = false;
     
